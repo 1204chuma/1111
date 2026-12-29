@@ -1,11 +1,6 @@
-<div align="center">
+# 小马的美学与批评史抽卡
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+在线使用：https://1204chuma.github.io/1111/
 
-  <h1>Built with AI Studio</h2>
-
-  <p>The fastest path from prompt to production with Gemini.</p>
-
-  <a href="https://aistudio.google.com/apps">Start building</a>
-
-</div>
+- `小马的美学与批评史抽卡.html` / `index.html`：单文件抽认卡，离线可用
+- `build/`：由复习资料生成卡片的脚本（`python3 build/build.py`）
