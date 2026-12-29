@@ -403,9 +403,119 @@ eng_whole.append(card(f'e{eng_idx:02d}', '附录 易混辨析', '易混词汇辨
 for k, l in enumerate(ap2, 1):
     eng_fine.append(card(f'e{eng_idx:02d}-{k}', '附录 易混辨析', l.split('：')[0], ['辨析'], f'词汇辨析 {k} / {len(ap2)}', para(l)))
 
+# ============================================================
+# 3. 秘书礼仪
+# ============================================================
+ETQ = [l.strip() for l in open('/tmp/doc2/etiquette.txt', encoding='utf-8').read().split('\n')]
+etq_whole, etq_fine = [], []
+etq_idx = 0
+
+def split_circ_etq(line):
+    # 把同一行中非开头的 ②③④ 等拆成独立段落
+    parts = re.split(r'(?<=。)\s*(?=[①-⑳])|(?<=；)\s*(?=[①-⑳])|\s+(?=[⑤⑥⑦⑧⑨⑩⑪⑫])', line)
+    return [p.strip() for p in parts if p.strip()]
+
+def parse_etq_tags(raw):
+    tags = []
+    sm = re.search(r'（(★+)）', raw)
+    if sm: tags.append(sm.group(1))
+    tm = re.search(r'【([^】]+)】', raw)
+    if tm:
+        tstr = tm.group(1)
+        if '考过' in tstr: tags.append('考过')
+        for k in ('单选', '选择', '判断', '改错', '填空', '名词解释', '简答', '论述', '案例', '材料'):
+            if k in tstr:
+                mapped = {'选择': '单选', '改错': '判断', '材料': '案例'}.get(k, k)
+                if mapped not in tags: tags.append(mapped)
+    title = re.sub(r'（★+）|【[^】]+】', '', raw).strip()
+    return title, tags
+
+# 考试说明与往年考法
+i_ch1 = next(i for i, l in enumerate(ETQ) if l.startswith('第 1 章'))
+i_past = ETQ.index('往年考法回顾（据任课教师课上原话，括号内为课时与时刻）')
+exam_rows = ETQ[8:i_past]
+exam_tbl = '<table class="tbl"><tr><th>题型</th><th>题量与分值</th><th>答题要求</th></tr>' + ''.join(
+    f'<tr><td><b>{inline(exam_rows[k])}</b></td><td>{inline(exam_rows[k+1])}<br>{inline(exam_rows[k+2])}</td><td>{inline(exam_rows[k+3])}</td></tr>'
+    for k in range(0, len(exam_rows), 4)) + '</table>'
+etq_idx += 1
+etq_whole.append(card(f'l{etq_idx:02d}', '考情与考法', '考试形式与题型分值', ['总汇'], None, f'<p>{inline(ETQ[2])}</p>' + exam_tbl))
+etq_fine.append(card(f'l{etq_idx:02d}-1', '考情与考法', '考试形式与题型分值', ['总汇'], None, f'<p>{inline(ETQ[2])}</p>' + exam_tbl))
+
+past_rows = ETQ[i_past + 4:i_ch1 - 1]
+past_tbl = '<table class="tbl"><tr><th>题型</th><th>往年考过内容</th></tr>' + ''.join(
+    f'<tr><td><b>{inline(past_rows[k])}</b></td><td>{inline(past_rows[k+1])}</td></tr>'
+    for k in range(0, len(past_rows), 2)) + '</table>'
+etq_idx += 1
+etq_whole.append(card(f'l{etq_idx:02d}', '考情与考法', '往年考法回顾（老师课上原话）', ['考过'], None, past_tbl, f'<p>{inline(ETQ[i_ch1 - 1])}</p>'))
+for k in range(0, len(past_rows), 2):
+    etq_fine.append(card(f'l{etq_idx:02d}-{k//2+1}', '考情与考法', f'往年考过 · {past_rows[k]}', ['考过'], f'考法 {k//2+1} / {len(past_rows)//2}', para(past_rows[k+1])))
+
+# 第 1-9 章
+i_a1 = ETQ.index('附一  数字与细节速记表')
+cur_ch = ''
+cur_it = None
+
+def flush_etq():
+    global etq_idx
+    if not cur_it: return
+    etq_idx += 1
+    cid = f'l{etq_idx:02d}'
+    pts = [p for ln in cur_it['lines'] for p in split_circ_etq(ln)]
+    note_html = f'<div class="ctx">{render(cur_it["notes"])}</div>' if cur_it['notes'] else ''
+    etq_whole.append(card(cid, cur_ch, cur_it['t'], cur_it['tags'], None, render(pts) + note_html))
+    if len(pts) <= 1:
+        etq_fine.append(card(f'{cid}-1', cur_ch, cur_it['t'], cur_it['tags'], '要点 1 / 1', render(pts) + note_html))
+    else:
+        for k, p in enumerate(pts, 1):
+            etq_fine.append(card(f'{cid}-{k}', cur_ch, cur_it['t'], cur_it['tags'], f'要点 {k} / {len(pts)}', render([p]) + (note_html if k == len(pts) else '')))
+
+for ln in ETQ[i_ch1:i_a1]:
+    if re.match(r'^第 \d+ 章\s+', ln):
+        flush_etq(); cur_it = None
+        cur_ch = re.sub(r'\s+', ' ', ln)
+        continue
+    m = re.match(r'^(\d+)\.\s*(.+)$', ln)
+    if m:
+        flush_etq()
+        title, tags = parse_etq_tags(m.group(2))
+        cur_it = {'t': f'{m.group(1)}. {title}', 'tags': tags, 'lines': [], 'notes': []}
+        continue
+    if re.match(r'^图 \d+\s+', ln):
+        continue
+    if cur_it:
+        if ln.startswith('原话：') or ln.startswith('考法提醒：'):
+            cur_it['notes'].append(ln)
+        else:
+            cur_it['lines'].append(ln)
+flush_etq()
+
+# 附一 数字与细节速记表
+i_a2 = ETQ.index('附二  易混点对照')
+a1_rows = ETQ[i_a1 + 4:i_a2]
+a1_trips = [a1_rows[k:k+3] for k in range(0, len(a1_rows), 3)]
+tbl_a1 = '<table class="tbl"><tr><th>考点</th><th>数字／表述</th><th>对应</th></tr>' + ''.join(
+    f'<tr><td><b>{inline(r[0])}</b></td><td>{inline(r[1])}</td><td><small>{inline(r[2])}</small></td></tr>'
+    for r in a1_trips) + '</table>'
+etq_idx += 1
+etq_whole.append(card(f'l{etq_idx:02d}', '附一 数字与细节速记表', f'数字与细节速记总表（{len(a1_trips)}项）', ['速记'], None, tbl_a1))
+for k, r in enumerate(a1_trips, 1):
+    etq_fine.append(card(f'l{etq_idx:02d}-{k}', '附一 数字与细节速记表', r[0], ['速记'], f'速记 {k} / {len(a1_trips)}', f'<p><b>{inline(r[1])}</b></p><p><small>对应：{inline(r[2])}</small></p>'))
+
+# 附二 易混点对照
+a2_rows = ETQ[i_a2 + 4:]
+a2_trips = [a2_rows[k:k+3] for k in range(0, len(a2_rows), 3)]
+tbl_a2 = '<table class="tbl"><tr><th>考点</th><th>其一</th><th>其二</th></tr>' + ''.join(
+    f'<tr><td><b>{inline(r[0])}</b></td><td>{inline(r[1])}</td><td>{inline(r[2])}</td></tr>'
+    for r in a2_trips) + '</table>'
+etq_idx += 1
+etq_whole.append(card(f'l{etq_idx:02d}', '附二 易混点对照', f'易混点对照总表（{len(a2_trips)}组）', ['对照'], None, tbl_a2))
+for k, r in enumerate(a2_trips, 1):
+    etq_fine.append(card(f'l{etq_idx:02d}-{k}', '附二 易混点对照', r[0], ['对照'], f'对照 {k} / {len(a2_trips)}', f'<p><b>其一：</b>{inline(r[1])}</p><p><b>其二：</b>{inline(r[2])}</p>'))
+
 DATA = {
     'civil': {'name': '国家公务员制度', 'decks': {'whole': civ_whole, 'fine': civ_fine}},
     'eng': {'name': '涉外商务秘书英语', 'decks': {'whole': eng_whole, 'fine': eng_fine}},
+    'etq': {'name': '秘书礼仪', 'decks': {'whole': etq_whole, 'fine': etq_fine}},
 }
 tpl = open(os.path.join(HERE, 'template_civil_eng.html'), encoding='utf-8').read()
 out = tpl.replace('/*DATA*/null', json.dumps(DATA, ensure_ascii=False, separators=(',', ':')))
